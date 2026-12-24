@@ -131,6 +131,10 @@ extension ChatControllerImpl {
             self.toggleSideList()
         case .cancelMessageSelection:
             self.updateChatPresentationInterfaceState(animated: true, interactive: true, { $0.updatedInterfaceState { $0.withoutSelectionState() } })
+        case .quickForwardToChannel:
+            if let selectedIds = self.presentationInterfaceState.interfaceState.selectionState?.selectedIds, !selectedIds.isEmpty {
+                self.quickForwardMessagesToPrvJoQ(messageIds: Array(selectedIds))
+            }
         case .clearHistory:
             guard !self.presentAccountFrozenInfoIfNeeded() else {
                 return

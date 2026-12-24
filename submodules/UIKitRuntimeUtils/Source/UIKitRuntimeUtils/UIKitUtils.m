@@ -297,34 +297,8 @@ NSObject * _Nullable makeColorMatrixFilter() {
 static const void *layerDisableScreenshotsKey = &layerDisableScreenshotsKey;
 
 void setLayerDisableScreenshots(CALayer * _Nonnull layer, bool disableScreenshots) {
-    static UITextField *textField = nil;
-    static UIView *secureView = nil;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        textField = [[UITextField alloc] init];
-        for (UIView *subview in textField.subviews) {
-            if ([NSStringFromClass([subview class]) containsString:@"TextLayoutCanvasView"]) {
-                secureView = subview;
-                break;
-            }
-        }
-    });
-    if (secureView == nil) {
-        return;
-    }
-    
-    CALayer *previousLayer = secureView.layer;
-    [secureView setValue:layer forKey:@"layer"];
-    if (disableScreenshots) {
-        textField.secureTextEntry = false;
-        textField.secureTextEntry = true;
-    } else {
-        textField.secureTextEntry = true;
-        textField.secureTextEntry = false;
-    }
-    [secureView setValue:previousLayer forKey:@"layer"];
-    
-    [layer setAssociatedObject:@(disableScreenshots) forKey:layerDisableScreenshotsKey associationPolicy:NSObjectAssociationPolicyRetain];
+    (void)layer;
+    (void)disableScreenshots;
 }
 
 bool getLayerDisableScreenshots(CALayer * _Nonnull layer) {

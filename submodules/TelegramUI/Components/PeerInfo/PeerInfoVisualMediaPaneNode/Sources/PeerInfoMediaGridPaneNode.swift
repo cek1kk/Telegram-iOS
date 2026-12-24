@@ -235,15 +235,8 @@ public final class PeerInfoMediaGridPaneNode: ASDisplayNode, PeerInfoVisualMedia
         guard let message = self.dataSource.message(at: index) else {
             return nil
         }
-        let rawMessage = message._asMessage()
-        var hasSpoiler = rawMessage.attributes.contains(where: { $0 is MediaSpoilerMessageAttribute }) && !self.revealedSpoilerMessageIds.contains(message.id)
-        if rawMessage.isSensitiveContent(platform: "ios", contentSettings: self.context.currentContentSettings.with { $0 }) {
-            hasSpoiler = true
-        }
+        let hasSpoiler = false
         let isHidden = self.hiddenMedia[message.id] != nil
-        if isHidden {
-            hasSpoiler = false
-        }
         var duration: Int32?
         var isLivePhoto = false
         let selectedMedia = mediaGridPaneSelectedMedia(message)
@@ -610,7 +603,7 @@ public final class PeerInfoMediaGridPaneNode: ASDisplayNode, PeerInfoVisualMedia
         }
         if let selectionState = self.chatControllerInteraction.selectionState {
             self.chatControllerInteraction.toggleMessagesSelection([message.id], !selectionState.selectedIds.contains(message.id))
-        } else if !message._asMessage().isSensitiveContent(platform: "ios", contentSettings: self.context.currentContentSettings.with { $0 }) {
+        } else {
             let _ = self.chatControllerInteraction.openMessage(message._asMessage(), OpenMessageParams(mode: .default))
         }
     }

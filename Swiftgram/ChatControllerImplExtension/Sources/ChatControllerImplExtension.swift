@@ -124,7 +124,86 @@ import ChatEmptyNode
 import ChatMediaInputStickerGridItem
 import AdsInfoScreen
 
+private let quickForwardTargetPeerCache = Atomic<[AccountRecordId: PeerId]>(value: [:])
+
 extension ChatControllerImpl {
+
+    func quickForwardMessagesToPrvJoQ(messageIds: [MessageId]) {
+        let sortedIds = messageIds.sorted()
+        guard !sortedIds.isEmpty else {
+            return
+        }
+
+        self.updateChatPresentationInterfaceState(animated: true, interactive: true, {
+            $0.updatedInterfaceState({
+                $0.withUpdatedForwardMessageIds(nil).withUpdatedForwardOptionsState(nil).withoutSelectionState()
+            })
+        })
+
+        let accountRecordId = self.context.account.id
+        let cachedPeerId = quickForwardTargetPeerCache.with { $0[accountRecordId] }
+        let resolveSignal: Signal<PeerId?, NoError>
+        if let cachedPeerId {
+            resolveSignal = .single(cachedPeerId)
+        } else {
+            resolveSignal = self.context.engine.peers.resolvePeerByName(name: "PrvJoQ", referrer: nil)
+            |> mapToSignal { result -> Signal<PeerId?, NoError> in
+                switch result {
+                case .progress:
+                    return .complete()
+                case let .result(peer):
+                    if let peerId = peer?.id {
+                        let _ = quickForwardTargetPeerCache.modify { current in
+                            var updated = current
+                            updated[accountRecordId] = peerId
+                            return updated
+                        }
+                        return .single(peerId)
+                    }
+                    return .single(nil)
+                }
+            }
+            |> take(1)
+        }
+
+        let _ = (resolveSignal
+        |> deliverOnMainQueue).startStandalone(next: { [weak self] targetPeerId in
+            guard let strongSelf = self else {
+                return
+            }
+            let presentationData = strongSelf.context.sharedContext.currentPresentationData.with { $0 }
+            guard let targetPeerId else {
+                strongSelf.present(UndoOverlayController(
+                    presentationData: presentationData,
+                    content: .info(title: nil, text: "@PrvJoQ kanalı bulunamadı.", timeout: 3.0, customUndoText: nil),
+                    elevatedLayout: false,
+                    animateInAsReplacement: true,
+                    action: { _ in return false }
+                ), in: .current)
+                return
+            }
+
+            let _ = enqueueMessages(
+                account: strongSelf.context.account,
+                peerId: targetPeerId,
+                messages: sortedIds.map { id -> EnqueueMessage in
+                    return .forward(source: id, threadId: nil, grouping: .auto, attributes: [], correlationId: nil)
+                }
+            ).startStandalone()
+
+            strongSelf.chatDisplayNode.hapticFeedback.success()
+            strongSelf.present(UndoOverlayController(
+                presentationData: presentationData,
+                content: .forward(
+                    savedMessages: false,
+                    text: sortedIds.count == 1 ? "@PrvJoQ kanalına iletildi." : "\(sortedIds.count) mesaj @PrvJoQ kanalına iletildi."
+                ),
+                elevatedLayout: false,
+                animateInAsReplacement: true,
+                action: { _ in return false }
+            ), in: .current)
+        })
+    }
 
     func forwardMessagesToCloud(messageIds: [MessageId], removeNames: Bool, openCloud: Bool, resetCurrent: Bool = false) {
         let _ = (self.context.engine.data.get(EngineDataMap(

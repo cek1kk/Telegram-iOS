@@ -3,6 +3,7 @@ internal import TelegramApi
 import Postbox
 import SwiftSignalKit
 import MtProtoKit
+import SGSimpleSettings
 
 enum MultiplexedRequestTarget: Equatable, Hashable, CustomStringConvertible {
     case main(Int)
@@ -207,11 +208,26 @@ private final class MultiplexedRequestManagerContext {
     }
     
     private func limits(_ target: MultiplexedRequestTarget) -> (requestsPerWorker: Int, workersPerTarget: Int) {
+        let boost = SGSimpleSettings.shared.downloadSpeedBoost
         switch target {
         case .main:
-            return (3, 4)
+            switch boost {
+            case SGSimpleSettings.DownloadSpeedBoostValues.medium.rawValue:
+                return (4, 6)
+            case SGSimpleSettings.DownloadSpeedBoostValues.maximum.rawValue:
+                return (4, 8)
+            default:
+                return (3, 4)
+            }
         case .cdn:
-            return (self.cdnMaxRequestsPerWorker, self.cdnMaxWorkersPerTarget)
+            switch boost {
+            case SGSimpleSettings.DownloadSpeedBoostValues.medium.rawValue:
+                return (max(4, self.cdnMaxRequestsPerWorker), max(8, self.cdnMaxWorkersPerTarget))
+            case SGSimpleSettings.DownloadSpeedBoostValues.maximum.rawValue:
+                return (max(4, self.cdnMaxRequestsPerWorker), max(10, self.cdnMaxWorkersPerTarget))
+            default:
+                return (self.cdnMaxRequestsPerWorker, self.cdnMaxWorkersPerTarget)
+            }
         }
     }
     

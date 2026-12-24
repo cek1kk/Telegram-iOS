@@ -13,6 +13,13 @@ import Postbox
 /// never the server's, so they count as neither removed.
 func mergedPinnedItemIds(base: [PinnedItemId], local: [PinnedItemId], server: [PinnedItemId]) -> [PinnedItemId] {
     if base == local {
+        if local.count > server.count {
+            var result = server
+            for item in local where !result.contains(item) {
+                result.append(item)
+            }
+            return result
+        }
         return server
     }
     let isCloud: (PinnedItemId) -> Bool = { item in
@@ -22,8 +29,11 @@ func mergedPinnedItemIds(base: [PinnedItemId], local: [PinnedItemId], server: [P
         }
     }
     let locallyRemoved = Set(base.filter(isCloud)).subtracting(Set(local.filter(isCloud)))
-    let remotelyRemoved = Set(base.filter(isCloud)).subtracting(Set(server))
-    var result = local.filter { !remotelyRemoved.contains($0) }
+    var result = local
+    if local.count <= server.count {
+        let remotelyRemoved = Set(base.filter(isCloud)).subtracting(Set(server))
+        result = local.filter { !remotelyRemoved.contains($0) }
+    }
     result.append(contentsOf: server.filter { !locallyRemoved.contains($0) && !result.contains($0) })
     return result
 }
@@ -62,7 +72,18 @@ func setServerPinnedItemIds(transaction: Transaction, groupId: PeerGroupId, serv
         return true
     })
     guard let queued else {
-        transaction.setPinnedItemIds(groupId: groupId, itemIds: server)
+        let stored = transaction.getPinnedItemIds(groupId: groupId)
+        if stored.count > server.count {
+            var merged = server
+            for item in stored where !merged.contains(item) {
+                merged.append(item)
+            }
+            if merged != stored {
+                transaction.setPinnedItemIds(groupId: groupId, itemIds: merged)
+            }
+        } else {
+            transaction.setPinnedItemIds(groupId: groupId, itemIds: server)
+        }
         return
     }
     let stored = transaction.getPinnedItemIds(groupId: groupId)

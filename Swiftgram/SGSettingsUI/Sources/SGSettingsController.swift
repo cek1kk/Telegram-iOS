@@ -574,20 +574,12 @@ public func sgSettingsController(context: AccountContext/*, focusOnItemTag: Int?
                 let setAction: (String) -> Void = { value in
                     SGSimpleSettings.shared.downloadSpeedBoost = value
                     
-                    let enableDownloadX: Bool
-                    switch (value) {
-                        case SGSimpleSettings.DownloadSpeedBoostValues.none.rawValue:
-                            enableDownloadX = false
-                        default:
-                            enableDownloadX = true
-                    }
-                    
                     // Updating controller
                     simplePromise.set(true)
 
                     let _ = updateNetworkSettingsInteractively(postbox: context.account.postbox, network: context.account.network, { settings in
                         var settings = settings
-                        settings.useExperimentalDownload = enableDownloadX
+                        settings.useExperimentalDownload = true
                         return settings
                     }).start(completed: {
                         Queue.mainQueue().async {

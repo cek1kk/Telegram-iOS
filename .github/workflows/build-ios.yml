@@ -1,0 +1,226 @@
+name: Build Unsigned Swiftgram iOS IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      bundle_id:
+        description: "Custom Bundle ID (optional; falls back to TELEGRAM_BUNDLE_ID secret/var or ph.telegra.Telegraph)"
+        required: false
+        default: ""
+      configuration:
+        description: "Bazel build configuration"
+        required: false
+        type: choice
+        default: release_arm64
+        options:
+          - release_arm64
+          - debug_arm64
+  # push:
+  #   branches: [ master, main ]
+
+concurrency:
+  group: build-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-unsigned-ipa:
+    name: Build Unsigned IPA (Bazel / arm64)
+    runs-on: macos-15
+    timeout-minutes: 360
+
+    steps:
+      - name: Checkout repository with submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Validate secrets and resolve build variables
+        id: vars
+        env:
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+          INPUT_BUNDLE_ID: ${{ inputs.bundle_id }}
+          SECRET_BUNDLE_ID: ${{ secrets.TELEGRAM_BUNDLE_ID }}
+          VAR_BUNDLE_ID: ${{ vars.TELEGRAM_BUNDLE_ID }}
+          INPUT_CONFIG: ${{ inputs.configuration }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${TELEGRAM_API_ID}" ]; then
+            echo "::error::Missing required GitHub Secret: TELEGRAM_API_ID"
+            exit 1
+          fi
+          if ! [[ "${TELEGRAM_API_ID}" =~ ^[0-9]+$ ]]; then
+            echo "::error::TELEGRAM_API_ID must be a numeric integer (got non-numeric value)."
+            exit 1
+          fi
+          if [ -z "${TELEGRAM_API_HASH}" ]; then
+            echo "::error::Missing required GitHub Secret: TELEGRAM_API_HASH"
+            exit 1
+          fi
+
+          RESOLVED_BUNDLE_ID="${INPUT_BUNDLE_ID:-${SECRET_BUNDLE_ID:-${VAR_BUNDLE_ID:-ph.telegra.Telegraph}}}"
+          RESOLVED_CONFIG="${INPUT_CONFIG:-release_arm64}"
+
+          APP_VERSION=$(python3 -c 'import json; print(json.load(open("versions.json"))["app"])')
+          BUILD_NUMBER_OFFSET=$(tr -d '[:space:]' < build_number_offset)
+          COMMIT_COUNT=$(git rev-list --count HEAD)
+          BUILD_NUMBER=$((COMMIT_COUNT + BUILD_NUMBER_OFFSET))
+
+          echo "APP_VERSION=${APP_VERSION}" >> "$GITHUB_ENV"
+          echo "BUILD_NUMBER=${BUILD_NUMBER}" >> "$GITHUB_ENV"
+          echo "RESOLVED_BUNDLE_ID=${RESOLVED_BUNDLE_ID}" >> "$GITHUB_ENV"
+          echo "BUILD_CONFIGURATION=${RESOLVED_CONFIG}" >> "$GITHUB_ENV"
+
+          echo "App Version: ${APP_VERSION} (Build ${BUILD_NUMBER})"
+          echo "Configuration: ${RESOLVED_CONFIG}"
+          echo "Active Xcode:"
+          xcode-select -p
+          xcodebuild -version
+
+      - name: Restore Bazel disk cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/telegram-bazel-cache
+            build-input/bazel-*
+          key: bazel-macos-15-${{ env.BUILD_CONFIGURATION }}-${{ hashFiles('versions.json', 'MODULE.bazel', 'MODULE.bazel.lock') }}
+          restore-keys: |
+            bazel-macos-15-${{ env.BUILD_CONFIGURATION }}-
+            bazel-macos-15-
+
+      - name: Generate CI build configuration JSON
+        env:
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+          TELEGRAM_BUNDLE_ID: ${{ env.RESOLVED_BUNDLE_ID }}
+        run: |
+          set -euo pipefail
+          mkdir -p build-input
+          python3 - <<'PYEOF'
+          import json
+          import os
+
+          config = {
+              "sg_config": "",
+              "bundle_id": os.environ["TELEGRAM_BUNDLE_ID"],
+              "api_id": os.environ["TELEGRAM_API_ID"],
+              "api_hash": os.environ["TELEGRAM_API_HASH"],
+              "team_id": "C67CF9S4VU",
+              "is_internal_build": "false",
+              "is_appstore_build": "false",
+              "appstore_id": "0",
+              "app_specific_url_scheme": "tg",
+              "premium_iap_product_id": "",
+              "enable_siri": False,
+              "enable_icloud": False,
+          }
+          with open("build-input/ci-configuration.json", "w", encoding="utf-8") as f:
+              json.dump(config, f, indent=2)
+          print("Wrote build-input/ci-configuration.json successfully.")
+          PYEOF
+
+      - name: Prepare fake codesigning for unsigned IPA
+        env:
+          TELEGRAM_BUNDLE_ID: ${{ env.RESOLVED_BUNDLE_ID }}
+        run: |
+          set -euo pipefail
+          rm -rf build-input/ci-codesigning
+          cp -R build-system/fake-codesigning build-input/ci-codesigning
+
+          python3 build-system/Make/ImportCertificates.py --path build-input/ci-codesigning/certs
+
+          if [ "${TELEGRAM_BUNDLE_ID}" != "ph.telegra.Telegraph" ]; then
+            echo "Patching fake provisioning profiles for custom bundle_id..."
+            python3 - <<'PYEOF'
+          import os
+          import plistlib
+          import re
+          import subprocess
+          import tempfile
+
+          bundle_id = os.environ["TELEGRAM_BUNDLE_ID"]
+          default_bundle_id = "ph.telegra.Telegraph"
+          profiles_dir = "build-input/ci-codesigning/profiles"
+
+          identities_out = subprocess.check_output(
+              ["security", "find-identity", "-p", "codesigning", "temp.keychain"],
+              text=True,
+          )
+          match = re.search(r'"([^"]+)"', identities_out)
+          if not match:
+              raise RuntimeError(f"Could not find codesigning identity in temp.keychain:\n{identities_out}")
+          signing_identity = match.group(1)
+
+          def replace_bundle_id(obj):
+              if isinstance(obj, str):
+                  return obj.replace(default_bundle_id, bundle_id)
+              if isinstance(obj, list):
+                  return [replace_bundle_id(item) for item in obj]
+              if isinstance(obj, dict):
+                  return {k: replace_bundle_id(v) for k, v in obj.items()}
+              return obj
+
+          for fname in sorted(os.listdir(profiles_dir)):
+              if not fname.endswith(".mobileprovision"):
+                  continue
+              fpath = os.path.join(profiles_dir, fname)
+              decoded = subprocess.check_output(["security", "cms", "-D", "-i", fpath])
+              plist_data = plistlib.loads(decoded)
+              plist_data = replace_bundle_id(plist_data)
+              plist_data.pop("DER-Encoded-Profile", None)
+
+              with tempfile.NamedTemporaryFile(delete=False, suffix=".plist") as tmp:
+                  tmp.write(plistlib.dumps(plist_data))
+                  tmp_path = tmp.name
+
+              try:
+                  subprocess.check_call([
+                      "security", "cms", "-S",
+                      "-k", "temp.keychain",
+                      "-N", signing_identity,
+                      "-i", tmp_path,
+                      "-o", fpath,
+                  ])
+              finally:
+                  os.unlink(tmp_path)
+
+          print("Re-signed fake provisioning profiles for custom bundle_id.")
+          PYEOF
+          fi
+
+      - name: Build Swiftgram unsigned IPA with Bazel
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/telegram-bazel-cache"
+
+          python3 -u build-system/Make/Make.py \
+            --overrideXcodeVersion \
+            --cacheDir="$HOME/telegram-bazel-cache" \
+            build \
+            --configurationPath="build-input/ci-configuration.json" \
+            --codesigningInformationPath="build-input/ci-codesigning" \
+            --configuration="${BUILD_CONFIGURATION}" \
+            --buildNumber="${BUILD_NUMBER}" \
+            --outputBuildArtifactsPath="build/artifacts"
+
+          ls -lh build/artifacts/
+          cp build/artifacts/Swiftgram.ipa "build/artifacts/Swiftgram-${APP_VERSION}-${BUILD_NUMBER}-unsigned.ipa"
+
+      - name: Upload Unsigned IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Swiftgram-${{ env.APP_VERSION }}-${{ env.BUILD_NUMBER }}-unsigned-ipa
+          path: build/artifacts/Swiftgram-${{ env.APP_VERSION }}-${{ env.BUILD_NUMBER }}-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload DSYMs Artifact
+        if: env.BUILD_CONFIGURATION == 'release_arm64'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Swiftgram-${{ env.APP_VERSION }}-${{ env.BUILD_NUMBER }}-dsyms
+          path: build/artifacts/Swiftgram.DSYMs.zip
+          if-no-files-found: ignore
+          retention-days: 7

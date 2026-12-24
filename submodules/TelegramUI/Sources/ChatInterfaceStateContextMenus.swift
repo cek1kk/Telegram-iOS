@@ -1543,16 +1543,20 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
             }
         }
         
-        if resourceAvailable, !message.containsSecretMedia && !isCopyProtected {
+        if !message.containsSecretMedia {
             var mediaReference: AnyMediaReference?
             var isVideo = false
             for media in message.effectiveMedia {
                 if let image = media as? TelegramMediaImage, let _ = largestImageRepresentation(image.representations) {
-                    mediaReference = ImageMediaReference.standalone(media: image).abstract
+                    mediaReference = ImageMediaReference.message(message: MessageReference(message), media: image).abstract
                     break
-                } else if let file = media as? TelegramMediaFile, file.isVideo {
-                    mediaReference = FileMediaReference.standalone(media: file).abstract
+                } else if let file = media as? TelegramMediaFile, file.isVideo || file.mimeType.hasPrefix("video/") {
+                    mediaReference = FileMediaReference.message(message: MessageReference(message), media: file).abstract
                     isVideo = true
+                    break
+                } else if let file = media as? TelegramMediaFile, file.mimeType.hasPrefix("image/") {
+                    mediaReference = FileMediaReference.message(message: MessageReference(message), media: file).abstract
+                    isVideo = false
                     break
                 }
             }
@@ -1588,19 +1592,17 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
             }
         }
         
-        if !isCopyProtected {
-            for media in message.effectiveMedia {
-                if let file = media as? TelegramMediaFile {
-                    if file.isMusic {
-                        actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_SaveToFiles, icon: { theme in
-                            return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Save"), color: theme.actionSheet.primaryTextColor)
-                        }, action: { _, f in
-                            controllerInteraction.saveMediaToFiles(message.id)
-                            f(.default)
-                        })))
-                    }
-                    break
+        for media in message.effectiveMedia {
+            if let file = media as? TelegramMediaFile {
+                if !file.isSticker {
+                    actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_SaveToFiles, icon: { theme in
+                        return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Save"), color: theme.actionSheet.primaryTextColor)
+                    }, action: { _, f in
+                        controllerInteraction.saveMediaToFiles(message.id)
+                        f(.default)
+                    })))
                 }
+                break
             }
         }
         
@@ -2736,7 +2738,7 @@ func chatAvailableMessageActionsImpl(engine: TelegramEngine, accountPeerId: Engi
         var hadPersonalIncoming = false
         var hadBanPeerId = false
         var disableDelete = false
-        var isCopyProtected = false
+        let isCopyProtected = false
         var isShareProtected = false
         var isExternalShareProtected = false
         
@@ -2764,13 +2766,9 @@ func chatAvailableMessageActionsImpl(engine: TelegramEngine, accountPeerId: Engi
         }
         
         func isPeerCopyProtected(_ peerId: EnginePeer.Id) -> Bool? {
-            let copyProtection = copyProtectionMap[peerId]
-            let myCopyProtection = myCopyProtectionMap[peerId]
-            if copyProtection == true || myCopyProtection == true {
-                return true
-            } else {
-                return nil
-            }
+            let _ = copyProtectionMap[peerId]
+            let _ = myCopyProtectionMap[peerId]
+            return nil
         }
         
         for id in messageIds {
@@ -2798,13 +2796,7 @@ func chatAvailableMessageActionsImpl(engine: TelegramEngine, accountPeerId: Engi
                     }
                 }
                 
-                if message.isCopyProtected() || message.containsSecretMedia {
-                    isCopyProtected = true
-                }
-                
-                if isPeerCopyProtected(message.id.peerId) == true {
-                    isCopyProtected = true
-                }
+                let _ = isPeerCopyProtected(message.id.peerId)
                 
                 for media in message.media {
                     if let invoice = media as? TelegramMediaInvoice, let _ = invoice.extendedMedia {

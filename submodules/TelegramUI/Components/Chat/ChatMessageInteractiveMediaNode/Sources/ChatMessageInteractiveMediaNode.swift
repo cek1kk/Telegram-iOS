@@ -959,7 +959,7 @@ public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTr
                 }
             }
             
-            let hasSpoiler = message.attributes.contains(where: { $0 is MediaSpoilerMessageAttribute })
+            let hasSpoiler = false
             var isExtendedMediaPreview = false
             var isInlinePlayableVideo = false
             var isSticker = false
@@ -2231,10 +2231,6 @@ public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTr
                                 }
                             }
                             
-                            if message.attributes.contains(where: { $0 is MediaSpoilerMessageAttribute }), strongSelf.extendedMediaOverlayNode == nil {
-                                strongSelf.internallyVisible = false
-                            }
-                                                        
                             if let videoNode = strongSelf.videoNode {
                                 if !(replaceVideoNode ?? false), let decoration = videoNode.decoration as? ChatBubbleVideoDecoration, decoration.corners != videoCorners {
                                     decoration.updateCorners(videoCorners)
@@ -3233,15 +3229,8 @@ public final class ChatMessageInteractiveMediaNode: ASDisplayNode, GalleryItemTr
                 icon = .lock
             }
             displaySpoiler = true
-        } else if message.attributes.contains(where: { $0 is MediaSpoilerMessageAttribute }) {
-            displaySpoiler = true
         } else if isSecretMedia {
             displaySpoiler = true
-        } else if let context = self.context, message.isSensitiveContent(platform: "ios", contentSettings: context.currentContentSettings.with { $0 }) {
-            if !self.showSensitiveContent {
-                displaySpoiler = true
-                icon = .eye
-            }
         }
         
         if displaySpoiler, let context = self.context {

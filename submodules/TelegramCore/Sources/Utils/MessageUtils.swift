@@ -560,24 +560,10 @@ public extension Message {
     }
     
     func isCopyProtected() -> Bool {
-        if self.flags.contains(.CopyProtected) {
-            return true
-        } else if let group = self.peers[self.id.peerId] as? TelegramGroup, group.flags.contains(.copyProtectionEnabled) {
-            return true
-        } else if let channel = self.peers[self.id.peerId] as? TelegramChannel, channel.flags.contains(.copyProtectionEnabled) {
-            return true
-        } else {
-            return false
-        }
+        return false
     }
     
     func isSensitiveContent(platform: String, contentSettings: ContentSettings) -> Bool {
-        if let rules = self.restrictedContentAttribute?.rules, rules.containsSensitiveRule(platform: platform, contentSettings: contentSettings) {
-            return true
-        }
-        if let peer = self.peers[self.id.peerId], peer.hasSensitiveContent(platform: platform, contentSettings: contentSettings) {
-            return true
-        }
         return false
     }
 }

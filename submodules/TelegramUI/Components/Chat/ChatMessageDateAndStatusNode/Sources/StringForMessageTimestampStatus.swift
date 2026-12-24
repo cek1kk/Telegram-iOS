@@ -260,5 +260,9 @@ public func stringForMessageTimestampStatus(
         }
     }
     
+    if message.isLocallyDeleted {
+        dateText = "silindi \(dateText)"
+    }
+
     return dateText
 }

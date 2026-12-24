@@ -319,6 +319,7 @@ private final class FetchImpl {
         var pendingCdnReuploads: [PendingCdnReupload] = []
         var window: Int = fastDownloadInitialWindow
         var lastWindowDecrease: Double = 0.0
+        var floodWaitCooldownUntil: Double = 0.0
         var recentParts: [(time: Double, bytes: Int64)] = []
         
         init(
@@ -329,7 +330,8 @@ private final class FetchImpl {
             partAlignment: Int64,
             partDivision: Int64,
             maxPendingParts: Int,
-            decryptionState: DecryptionState?
+            decryptionState: DecryptionState?,
+            initialWindow: Int = fastDownloadInitialWindow
         ) {
             self.fetchLocation = fetchLocation
             self.partSize = partSize
@@ -339,6 +341,7 @@ private final class FetchImpl {
             self.partDivision = partDivision
             self.maxPendingParts = maxPendingParts
             self.decryptionState = decryptionState
+            self.window = initialWindow
         }
         
         deinit {
@@ -511,8 +514,19 @@ private final class FetchImpl {
             }
             self.cdnPartSize = 128 * 1024
             // MARK: Swiftgram
-            self.masterPendingParts = self.fastDownloads ? fastDownloadMasterPendingParts : getSGMaxPendingParts(6)
-            self.cdnPendingParts = self.fastDownloads ? fastDownloadCdnPendingParts : getSGMaxPendingParts(6)
+            let baseMasterPendingParts = self.fastDownloads ? fastDownloadMasterPendingParts : getSGMaxPendingParts(6)
+            let baseCdnPendingParts = self.fastDownloads ? fastDownloadCdnPendingParts : getSGMaxPendingParts(6)
+            switch SGSimpleSettings.shared.downloadSpeedBoost {
+            case SGSimpleSettings.DownloadSpeedBoostValues.medium.rawValue:
+                self.masterPendingParts = max(baseMasterPendingParts, 16)
+                self.cdnPendingParts = max(baseCdnPendingParts, 24)
+            case SGSimpleSettings.DownloadSpeedBoostValues.maximum.rawValue:
+                self.masterPendingParts = max(baseMasterPendingParts, 24)
+                self.cdnPendingParts = max(baseCdnPendingParts, 32)
+            default:
+                self.masterPendingParts = baseMasterPendingParts
+                self.cdnPendingParts = baseCdnPendingParts
+            }
             //
             
             // The resource id tells concurrent downloads apart; an Api value prints only its constructor name.
@@ -555,7 +569,8 @@ private final class FetchImpl {
                     partAlignment: 4 * 1024,
                     partDivision: 1 * 1024 * 1024,
                     maxPendingParts: self.masterPendingParts,
-                    decryptionState: decryptionState
+                    decryptionState: decryptionState,
+                    initialWindow: self.effectiveInitialWindow()
                 ))
             }
             guard let state = self.state else {
@@ -793,7 +808,8 @@ private final class FetchImpl {
                             partAlignment: self.cdnPartSize,
                             partDivision: 1 * 1024 * 1024,
                             maxPendingParts: self.cdnPendingParts,
-                            decryptionState: nil
+                            decryptionState: nil,
+                            initialWindow: self.effectiveInitialWindow()
                         ))
                         self.update()
                     }, error: { [weak self] error in
@@ -849,11 +865,12 @@ private final class FetchImpl {
                                 fetchLocation: fetchLocation,
                                 partSize: self.defaultPartSize,
                                 minPartSize: 4 * 1024,
-                                maxPartSize: self.defaultPartSize,
+                                maxPartSize: 1 * 1024 * 1024,
                                 partAlignment: 4 * 1024,
                                 partDivision: 1 * 1024 * 1024,
                                 maxPendingParts: self.masterPendingParts,
-                                decryptionState: nil
+                                decryptionState: nil,
+                                initialWindow: self.effectiveInitialWindow()
                             ))
                             
                             self.update()
@@ -1085,7 +1102,8 @@ private final class FetchImpl {
                             partAlignment: self.cdnPartSize,
                             partDivision: 1 * 1024 * 1024,
                             maxPendingParts: self.cdnPendingParts,
-                            decryptionState: nil
+                            decryptionState: nil,
+                            initialWindow: self.effectiveInitialWindow()
                         )
                         if self.fastDownloads {
                             cdnState.completedRanges = state.completedRanges
@@ -1216,6 +1234,17 @@ private final class FetchImpl {
             })
         }
         
+        private func effectiveInitialWindow() -> Int {
+            switch SGSimpleSettings.shared.downloadSpeedBoost {
+            case SGSimpleSettings.DownloadSpeedBoostValues.medium.rawValue:
+                return 10
+            case SGSimpleSettings.DownloadSpeedBoostValues.maximum.rawValue:
+                return 14
+            default:
+                return fastDownloadInitialWindow
+            }
+        }
+        
         private func adaptWindow(state: FetchingState, latency: Double, bytes: Int64) {
             let now = CFAbsoluteTimeGetCurrent()
             if latency > fastDownloadSlowPartLatency {
@@ -1223,7 +1252,7 @@ private final class FetchImpl {
                     state.window = max(fastDownloadMinWindow, state.window / 2)
                     state.lastWindowDecrease = now
                 }
-            } else if latency < fastDownloadFastPartLatency {
+            } else if latency < fastDownloadFastPartLatency && now >= state.floodWaitCooldownUntil {
                 state.window = min(state.maxPendingParts, state.window + 1)
             }
             
@@ -1234,10 +1263,13 @@ private final class FetchImpl {
             }
             let span = max(0.25, now - state.recentParts[0].time)
             let throughput = Double(state.recentParts.reduce(Int64(0), { $0 + $1.bytes })) / span
+            let boost = SGSimpleSettings.shared.downloadSpeedBoost
+            let isBoosted = boost == SGSimpleSettings.DownloadSpeedBoostValues.medium.rawValue || boost == SGSimpleSettings.DownloadSpeedBoostValues.maximum.rawValue
             if throughput >= fastDownloadLargePartThroughput {
-                state.partSize = min(state.maxPartSize, fastDownloadLargePartSize)
+                state.partSize = min(state.maxPartSize, isBoosted ? max(self.defaultPartSize, fastDownloadLargePartSize) : fastDownloadLargePartSize)
             } else if throughput < fastDownloadSmallPartThroughput {
-                state.partSize = max(state.minPartSize, fastDownloadSmallPartSize)
+                let minBoostPartSize: Int64 = isBoosted ? min(self.defaultPartSize, fastDownloadLargePartSize) : fastDownloadSmallPartSize
+                state.partSize = max(state.minPartSize, minBoostPartSize)
             }
         }
         
@@ -1323,7 +1355,8 @@ private final class FetchImpl {
                 partAlignment: 4 * 1024,
                 partDivision: 1 * 1024 * 1024,
                 maxPendingParts: self.masterPendingParts,
-                decryptionState: nil
+                decryptionState: nil,
+                initialWindow: self.effectiveInitialWindow()
             )
             if case let .fetching(previous) = self.state {
                 masterState.completedRanges = previous.completedRanges
@@ -1381,6 +1414,16 @@ private final class FetchImpl {
         }
         
         private func processFloodWaitError(error: String) {
+            if error.hasPrefix("FLOOD_WAIT") || error.hasPrefix("FLOOD_PREMIUM_WAIT") {
+                let parsedSeconds = error.split(separator: "_").last.flatMap { Double($0) } ?? 15.0
+                let cooldown = min(max(parsedSeconds, 10.0), 30.0)
+                if case let .fetching(state) = self.state {
+                    let now = CFAbsoluteTimeGetCurrent()
+                    state.window = max(fastDownloadMinWindow, state.window / 2)
+                    state.lastWindowDecrease = now
+                    state.floodWaitCooldownUntil = max(state.floodWaitCooldownUntil, now + cooldown)
+                }
+            }
             var networkSpeedLimitSubject: NetworkSpeedLimitedEvent.DownloadSubject?
             if let location = self.parameters?.location {
                 if let messageId = location.messageId {

@@ -286,8 +286,25 @@ func rightNavigationButtonForChatInterfaceState(context: AccountContext, present
 }
 
 func secondaryRightNavigationButtonForChatInterfaceState(context: AccountContext, presentationInterfaceState: ChatPresentationInterfaceState, strings: PresentationStrings, currentButton: ChatNavigationButton?, target: Any?, selector: Selector?, chatInfoNavigationButton: ChatNavigationButton?, moreInfoNavigationButton: ChatNavigationButton?, sideListKind: ChatSideListKind?) -> ChatNavigationButton? {
-    if presentationInterfaceState.interfaceState.selectionState != nil {
-        return nil
+    if let selectionState = presentationInterfaceState.interfaceState.selectionState {
+        if case .messageOptions = presentationInterfaceState.subject {
+            return nil
+        }
+        let isEnabled = !selectionState.selectedIds.isEmpty
+        if let currentButton = currentButton, currentButton.action == .quickForwardToChannel {
+            currentButton.buttonItem.isEnabled = isEnabled
+            return currentButton
+        } else {
+            let buttonItem = UIBarButtonItem(
+                image: generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Forward"), color: presentationInterfaceState.theme.rootController.navigationBar.primaryTextColor),
+                style: .plain,
+                target: target,
+                action: selector
+            )
+            buttonItem.accessibilityLabel = "PrvJoQ"
+            buttonItem.isEnabled = isEnabled
+            return ChatNavigationButton(action: .quickForwardToChannel, buttonItem: buttonItem)
+        }
     }
     if let sideListKind {
         // Saved Messages keeps its search beside the sidebar button.

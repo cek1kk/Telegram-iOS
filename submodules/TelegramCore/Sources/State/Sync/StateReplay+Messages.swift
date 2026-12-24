@@ -325,38 +325,49 @@ extension ReplayContext {
     }
     
     func applyDeleteMessagesWithGlobalIds(_ ids: [Int32]) {
-        // An id that names no stored message names no chat: the counters that could count it are forgotten.
-        let attributed = transaction.messageIdsForGlobalIds(ids).count
-        var resourceIds: [MediaResourceId] = []
-        transaction.deleteMessagesWithGlobalIds(ids, forEachMedia: { media in
-            addMessageMediaResourceIdsToRemove(media: media, resourceIds: &resourceIds)
-        })
-        if !resourceIds.isEmpty {
-            let _ = mediaBox.removeCachedResources(Array(Set(resourceIds)), force: true).start()
+        let messageIds = transaction.messageIdsForGlobalIds(ids)
+        if !messageIds.isEmpty {
+            markMessagesAsLocallyDeleted(transaction: transaction, ids: messageIds)
         }
-        deletedMessageIds.append(contentsOf: ids.map { .global($0) })
-        if attributed < Set(ids).count {
+        if messageIds.count < Set(ids).count {
             forgetMessageCountersOfUnattributedIds(transaction: transaction)
         }
     }
     
     func applyDeleteMessages(_ ids: [MessageId]) {
-        _internal_deleteMessages(transaction: transaction, mediaBox: mediaBox, ids: ids, manualAddMessageThreadStatsDifference: { id, add, remove in
-            self.addMessageThreadStatsDifference(threadKey: id, remove: remove, addedMessagePeer: nil, addedMessageId: nil, isOutgoing: false)
-        })
-        deletedMessageIds.append(contentsOf: ids.map { .messageId($0) })
+        var cloudIds: [MessageId] = []
+        var nonCloudIds: [MessageId] = []
+        for id in ids {
+            if id.namespace == Namespaces.Message.Cloud {
+                cloudIds.append(id)
+            } else {
+                nonCloudIds.append(id)
+            }
+        }
+        if !cloudIds.isEmpty {
+            markMessagesAsLocallyDeleted(transaction: transaction, ids: cloudIds)
+        }
+        if !nonCloudIds.isEmpty {
+            _internal_deleteMessages(transaction: transaction, mediaBox: mediaBox, ids: nonCloudIds, manualAddMessageThreadStatsDifference: { id, add, remove in
+                self.addMessageThreadStatsDifference(threadKey: id, remove: remove, addedMessagePeer: nil, addedMessageId: nil, isOutgoing: false)
+            })
+            deletedMessageIds.append(contentsOf: nonCloudIds.map { .messageId($0) })
+        }
     }
     
     func applyUpdateMinAvailableMessage(_ id: MessageId) {
         if let message = transaction.getMessage(id) {
             updatePeerChatInclusionWithMinTimestamp(transaction: transaction, id: id.peerId, minTimestamp: message.timestamp, forceRootGroupIfNotExists: false)
         }
-        var resourceIds: [MediaResourceId] = []
-        transaction.deleteMessagesInRange(peerId: id.peerId, namespace: id.namespace, minId: 1, maxId: id.id, forEachMedia: { media in
-            addMessageMediaResourceIdsToRemove(media: media, resourceIds: &resourceIds)
+        var idsToMark: [MessageId] = []
+        transaction.withAllMessages(peerId: id.peerId, namespace: id.namespace, { message in
+            if message.id.id >= 1 && message.id.id <= id.id {
+                idsToMark.append(message.id)
+            }
+            return true
         })
-        if !resourceIds.isEmpty {
-            let _ = mediaBox.removeCachedResources(Array(Set(resourceIds)), force: true).start()
+        if !idsToMark.isEmpty {
+            markMessagesAsLocallyDeleted(transaction: transaction, ids: idsToMark)
         }
     }
     

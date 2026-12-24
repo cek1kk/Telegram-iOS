@@ -14,11 +14,7 @@ public enum TogglePeerChatPinnedResult {
 
 func _internal_toggleItemPinned(postbox: Postbox, accountPeerId: PeerId, location: TogglePeerChatPinnedLocation, itemId: PinnedItemId) -> Signal<TogglePeerChatPinnedResult, NoError> {
     return postbox.transaction { transaction -> TogglePeerChatPinnedResult in
-        let isPremium = transaction.getPeer(accountPeerId)?.isPremium ?? false
-        
-        let appConfiguration = transaction.getPreferencesEntry(key: PreferencesKeys.appConfiguration)?.get(AppConfiguration.self) ?? .defaultValue
-        let userLimitsConfiguration = UserLimitsConfiguration(appConfiguration: appConfiguration, isPremium: isPremium)
-        
+        let _ = accountPeerId
         switch location {
         case let .group(groupId):
             var itemIds = transaction.getPinnedItemIds(groupId: groupId)
@@ -30,47 +26,15 @@ func _internal_toggleItemPinned(postbox: Postbox, accountPeerId: PeerId, locatio
                     }
                 }
             }
-            let sameKind = itemIds.filter { item in
-                switch itemId {
-                    case let .peer(lhsPeerId):
-                        if case let .peer(rhsPeerId) = item {
-                            return (lhsPeerId.namespace == Namespaces.Peer.SecretChat) == (rhsPeerId.namespace == Namespaces.Peer.SecretChat) && lhsPeerId != rhsPeerId
-                        } else {
-                            return false
-                        }
-                }
-                
-            }
-            
-            let additionalCount: Int
-            if let _ = itemIds.firstIndex(of: itemId) {
-                additionalCount = -1
+            if let index = itemIds.firstIndex(of: itemId) {
+                itemIds.remove(at: index)
             } else {
-                additionalCount = 1
+                itemIds.insert(itemId, at: 0)
             }
-            
-            let limitCount: Int
-            if case .root = groupId {
-                limitCount = Int(userLimitsConfiguration.maxPinnedChatCount)
-            } else {
-                limitCount = Int(userLimitsConfiguration.maxArchivedPinnedChatCount)
-            }
-            
-            let count = sameKind.count + additionalCount
-            if count > limitCount, itemIds.firstIndex(of: itemId) == nil {
-                return .limitExceeded(count: sameKind.count, limit: limitCount)
-            } else {
-                if let index = itemIds.firstIndex(of: itemId) {
-                    itemIds.remove(at: index)
-                } else {
-                    itemIds.insert(itemId, at: 0)
-                }
-                addSynchronizePinnedChatsOperation(transaction: transaction, groupId: groupId)
-                transaction.setPinnedItemIds(groupId: groupId, itemIds: itemIds)
-                return .done
-            }
+            addSynchronizePinnedChatsOperation(transaction: transaction, groupId: groupId)
+            transaction.setPinnedItemIds(groupId: groupId, itemIds: itemIds)
+            return .done
         case let .filter(filterId):
-            var result: TogglePeerChatPinnedResult = .done
             _internal_updateChatListFiltersInteractively(transaction: transaction, { filters in
                 var filters = filters
                 if let index = filters.firstIndex(where: { $0.id == filterId }), case let .filter(id, title, emoticon, data) = filters[index] {
@@ -81,17 +45,13 @@ func _internal_toggleItemPinned(postbox: Postbox, accountPeerId: PeerId, locatio
                             updatedData.includePeers.removePinnedPeer(peerId)
                         } else {
                             let _ = updatedData.includePeers.addPinnedPeer(peerId)
-                            if updatedData.includePeers.peers.count > userLimitsConfiguration.maxFolderChatsCount {
-                                result = .limitExceeded(count: updatedData.includePeers.peers.count, limit: Int(userLimitsConfiguration.maxFolderChatsCount))
-                                updatedData = data
-                            }
                         }
                         filters[index] = .filter(id: id, title: title, emoticon: emoticon, data: updatedData)
                     }
                 }
                 return filters
             })
-            return result
+            return .done
         }
     }
 }

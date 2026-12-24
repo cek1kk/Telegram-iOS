@@ -284,6 +284,10 @@ public extension EngineMessage {
         return self._asMessage().editedTime
     }
 
+    var isLocallyDeleted: Bool {
+        return self._asMessage().isLocallyDeleted
+    }
+
     var sourceAuthorInfo: SourceAuthorInfoMessageAttribute? {
         return self._asMessage().sourceAuthorInfo
     }

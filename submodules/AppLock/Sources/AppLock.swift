@@ -16,26 +16,6 @@ import PassKit
 import PasscodeCore
 
 private func isLocked(passcodeSettings: PresentationPasscodeSettings, state: LockState) -> Bool {
-    if state.isManuallyLocked {
-        return true
-    } else if let autolockTimeout = passcodeSettings.autolockTimeout {
-        var bootTimestamp: Int32 = 0
-        let uptime = getDeviceUptimeSeconds(&bootTimestamp)
-        let timestamp = MonotonicTimestamp(bootTimestamp: bootTimestamp, uptime: uptime)
-        
-        let applicationActivityTimestamp = state.applicationActivityTimestamp
-        
-        if let applicationActivityTimestamp = applicationActivityTimestamp {
-            if timestamp.bootTimestamp != applicationActivityTimestamp.bootTimestamp {
-                return true
-            }
-            if timestamp.uptime >= applicationActivityTimestamp.uptime + autolockTimeout {
-                return true
-            }
-        } else {
-            return true
-        }
-    }
     return false
 }
 
@@ -196,7 +176,7 @@ public final class AppLockContextImpl: AppLockContext {
                 strongSelf.lastActiveValue = false
             }
 
-            var shouldDisplayCoveringView = false
+            let shouldDisplayCoveringView = false
             var isCurrentlyLocked = false
             
             if !accessChallengeData.data.isLockable {
@@ -208,23 +188,8 @@ public final class AppLockContextImpl: AppLockContext {
                 strongSelf.autolockTimeout.set(nil)
                 strongSelf.autolockReportTimeout.set(nil)
             } else {
-                if let _ = passcodeSettings.autolockTimeout, !isApplicationActive, !strongSelf.biometricAuthenticationState.suppressCoveringView {
-                    shouldDisplayCoveringView = true
-                }
-                
-                if !isApplicationActive {
-                    if let autolockTimeout = passcodeSettings.autolockTimeout {
-                        strongSelf.autolockReportTimeout.set(autolockTimeout)
-                    } else if state.isManuallyLocked {
-                        strongSelf.autolockReportTimeout.set(1)
-                    } else {
-                        strongSelf.autolockReportTimeout.set(nil)
-                    }
-                } else {
-                    strongSelf.autolockReportTimeout.set(nil)
-                }
-                
-                strongSelf.autolockTimeout.set(passcodeSettings.autolockTimeout)
+                strongSelf.autolockReportTimeout.set(nil)
+                strongSelf.autolockTimeout.set(nil)
                 
                 if isLocked(passcodeSettings: passcodeSettings, state: state) {
                     isCurrentlyLocked = true
@@ -276,7 +241,7 @@ public final class AppLockContextImpl: AppLockContext {
             }
             
             strongSelf.updateTimestampRenewTimer(shouldRun: isApplicationActive && !isCurrentlyLocked)
-            strongSelf.lockStatus.update(isPasscodeLocked: isCurrentlyLocked, isApplicationActive: isApplicationActive, isApplicationInForeground: isApplicationInForeground)
+            strongSelf.lockStatus.update(isPasscodeLocked: false, isApplicationActive: isApplicationActive, isApplicationInForeground: isApplicationInForeground)
             
             if shouldDisplayCoveringView {
                 if strongSelf.coveringView == nil, let window = strongSelf.window {
@@ -417,14 +382,6 @@ public final class AppLockContextImpl: AppLockContext {
     }
     
     public func lock() {
-        PasscodeSession.setApplicationAvailable(false)
-        self.updateLockState { state in
-            // Face ID may still send active events after the user manually locks.
-            self.suppressAutomaticBiometrics = true
-            var state = state
-            state.isManuallyLocked = true
-            return state
-        }
     }
     
     public func unlock() {

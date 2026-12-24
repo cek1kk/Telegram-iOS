@@ -68,19 +68,28 @@ func saveMediaToFiles(context: AccountContext, fileReference: FileMediaReference
             break
         case let .data(data):
             if data.isComplete {
-                var symlinkPath = data.path + ".mp3"
+                let fileExtension: String
+                if let filename = fileReference.media.fileName, let value = sanitizedFileNameComponent((filename as NSString).pathExtension), !value.isEmpty {
+                    fileExtension = value
+                } else if fileReference.media.isInstantVideo || fileReference.media.isVideo || fileReference.media.mimeType.hasPrefix("video/") {
+                    fileExtension = "mp4"
+                } else if fileReference.media.isVoice {
+                    fileExtension = "ogg"
+                } else if fileReference.media.isMusic {
+                    fileExtension = "mp3"
+                } else if fileReference.media.mimeType == "image/png" {
+                    fileExtension = "png"
+                } else if fileReference.media.mimeType.hasPrefix("image/") {
+                    fileExtension = "jpg"
+                } else {
+                    fileExtension = "bin"
+                }
+                
+                var symlinkPath = data.path + ".\(fileExtension)"
                 try? FileManager.default.removeItem(atPath: symlinkPath)
                 let _ = try? FileManager.default.linkItem(atPath: data.path, toPath: symlinkPath)
                 
-                let audioUrl = URL(fileURLWithPath: symlinkPath)
-                let audioAsset = AVURLAsset(url: audioUrl)
-                
-                var fileExtension = "mp3"
-                if let filename = fileReference.media.fileName {
-                    if let value = sanitizedFileNameComponent((filename as NSString).pathExtension) {
-                        fileExtension = value
-                    }
-                }
+                let mediaUrl = URL(fileURLWithPath: symlinkPath)
                 
                 var nameComponents: [String] = []
                 if let title {
@@ -91,38 +100,44 @@ func saveMediaToFiles(context: AccountContext, fileReference: FileMediaReference
                         nameComponents.append(value)
                     }
                 } else {
-                    var artist: String?
-                    var title: String?
-                    for data in audioAsset.commonMetadata {
-                        if data.commonKey == .commonKeyArtist {
-                            artist = data.stringValue
+                    if fileReference.media.isMusic {
+                        let audioAsset = AVURLAsset(url: mediaUrl)
+                        var artist: String?
+                        var title: String?
+                        for data in audioAsset.commonMetadata {
+                            if data.commonKey == .commonKeyArtist {
+                                artist = data.stringValue
+                            }
+                            if data.commonKey == .commonKeyTitle {
+                                title = data.stringValue
+                            }
                         }
-                        if data.commonKey == .commonKeyTitle {
-                            title = data.stringValue
+                        if let artist, !artist.isEmpty, let value = sanitizedFileNameComponent(artist) {
+                            nameComponents.append(value)
                         }
-                    }
-                    if let artist, !artist.isEmpty, let value = sanitizedFileNameComponent(artist) {
-                        nameComponents.append(value)
-                    }
-                    if let title, !title.isEmpty, let value = sanitizedFileNameComponent(title) {
-                        nameComponents.append(value)
+                        if let title, !title.isEmpty, let value = sanitizedFileNameComponent(title) {
+                            nameComponents.append(value)
+                        }
                     }
                     if nameComponents.isEmpty, let filename = fileReference.media.fileName, let value = sanitizedFileNameComponent((filename as NSString).deletingPathExtension) {
                         nameComponents.append(value)
                     }
                 }
-                if !nameComponents.isEmpty {
-                    let fileName = "\(nameComponents.joined(separator: " – ")).\(fileExtension)"
-                    let directoryUrl = audioUrl.deletingLastPathComponent().standardizedFileURL
-                    let targetUrl = directoryUrl.appendingPathComponent(fileName, isDirectory: false).standardizedFileURL
-                    let directoryPath = directoryUrl.path.hasSuffix("/") ? directoryUrl.path : directoryUrl.path + "/"
-                    if targetUrl.path.hasPrefix(directoryPath) {
-                        do {
-                            try FileManager.default.linkItem(atPath: data.path, toPath: targetUrl.path)
-                            try? FileManager.default.removeItem(atPath: symlinkPath)
-                            symlinkPath = targetUrl.path
-                        } catch {
-                        }
+                if nameComponents.isEmpty {
+                    let fallbackPrefix = fileReference.media.isInstantVideo ? "video_note" : "media"
+                    nameComponents.append("\(fallbackPrefix)_\(fileReference.media.fileId.id)")
+                }
+                let fileName = "\(nameComponents.joined(separator: " – ")).\(fileExtension)"
+                let directoryUrl = mediaUrl.deletingLastPathComponent().standardizedFileURL
+                let targetUrl = directoryUrl.appendingPathComponent(fileName, isDirectory: false).standardizedFileURL
+                let directoryPath = directoryUrl.path.hasSuffix("/") ? directoryUrl.path : directoryUrl.path + "/"
+                if targetUrl.path.hasPrefix(directoryPath) {
+                    do {
+                        try? FileManager.default.removeItem(atPath: targetUrl.path)
+                        try FileManager.default.linkItem(atPath: data.path, toPath: targetUrl.path)
+                        try? FileManager.default.removeItem(atPath: symlinkPath)
+                        symlinkPath = targetUrl.path
+                    } catch {
                     }
                 }
                 

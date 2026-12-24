@@ -301,10 +301,17 @@ func processSecretChatIncomingDecryptedOperations(encryptionProvider: Encryption
                                                 }
                                             }
                                         }
-                                        _internal_deleteMessages(transaction: transaction, mediaBox: mediaBox, ids: filteredMessageIds)
+                                        markMessagesAsLocallyDeleted(transaction: transaction, ids: filteredMessageIds)
                                     }
                                 case .clearHistory:
-                                    _internal_clearHistory(transaction: transaction, mediaBox: mediaBox, peerId: peerId, threadId: nil, namespaces: .all)
+                                    var idsToMark: [MessageId] = []
+                                    transaction.withAllMessages(peerId: peerId, namespace: nil, { message in
+                                        idsToMark.append(message.id)
+                                        return true
+                                    })
+                                    if !idsToMark.isEmpty {
+                                        markMessagesAsLocallyDeleted(transaction: transaction, ids: idsToMark)
+                                    }
                                 case let .markMessagesContentAsConsumed(globallyUniqueIds):
                                     var messageIds: [MessageId] = []
                                     for id in globallyUniqueIds {

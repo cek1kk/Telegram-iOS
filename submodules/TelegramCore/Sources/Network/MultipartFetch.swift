@@ -4,6 +4,7 @@ import SwiftSignalKit
 internal import TelegramApi
 import MtProtoKit
 import RangeSet
+import SGSimpleSettings
 
 private typealias SignalKitTimer = SwiftSignalKit.Timer
 
@@ -573,9 +574,9 @@ private final class MultipartFetchManager {
         }
         
         if isStory {
-            self.defaultPartSize = 512 * 1024
+            self.defaultPartSize = getSGDownloadPartSize(512 * 1024, fileSize: size)
             if let size = size, size > self.defaultPartSize {
-                self.parallelParts = 4
+                self.parallelParts = max(4, getSGMaxPendingParts(4))
             } else {
                 self.parallelParts = 1
             }
@@ -584,12 +585,12 @@ private final class MultipartFetchManager {
                 self.defaultPartSize = 16 * 1024
                 self.parallelParts = 4 * 4
             } else {
-                self.defaultPartSize = 512 * 1024
-                self.parallelParts = 8
+                self.defaultPartSize = getSGDownloadPartSize(512 * 1024, fileSize: size)
+                self.parallelParts = max(8, getSGMaxPendingParts(8))
             }
         } else {
             self.parallelParts = 1
-            self.defaultPartSize = 128 * 1024
+            self.defaultPartSize = getSGDownloadPartSize(128 * 1024, fileSize: nil)
         }
         
         if let info = parameters?.info as? TelegramCloudMediaResourceFetchInfo {

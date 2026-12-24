@@ -40,23 +40,5 @@ public func appLockStatePath(rootPath: String) -> String {
 }
 
 public func isAppLocked(state: LockState) -> Bool {
-    if state.isManuallyLocked {
-        return true
-    } else if let autolockTimeout = state.autolockTimeout {
-        var bootTimestamp: Int32 = 0
-        let uptime = getDeviceUptimeSeconds(&bootTimestamp)
-        let timestamp = MonotonicTimestamp(bootTimestamp: bootTimestamp, uptime: uptime)
-        
-        if let applicationActivityTimestamp = state.applicationActivityTimestamp {
-            if timestamp.bootTimestamp != applicationActivityTimestamp.bootTimestamp {
-                return true
-            }
-            if timestamp.uptime >= applicationActivityTimestamp.uptime + autolockTimeout {
-                return true
-            }
-        } else {
-            return true
-        }
-    }
     return false
 }

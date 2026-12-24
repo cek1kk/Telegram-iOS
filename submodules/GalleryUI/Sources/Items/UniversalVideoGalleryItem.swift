@@ -3724,7 +3724,7 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
                 items.append(contentsOf: sgVideoControlItems)
                 //
 
-                if let (message, maybeFile, _) = strongSelf.contentInfo(), let file = maybeFile, !message.isCopyProtected() && !message.containsSecretMedia && !item.peerIsCopyProtected && message.paidContent == nil {
+                if let (message, maybeFile, _) = strongSelf.contentInfo(), let file = maybeFile, !message.containsSecretMedia && message.paidContent == nil {
                     if !sgVideoControlItems.isEmpty { // MARK: Swiftgram
                         items.append(.separator)
                     }
@@ -3831,13 +3831,7 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
                                     })))
                                 }
                                 
-                                if self.context.isPremium {
-                                    addItem(nil, content.fileReference)
-                                } else {
-                                    #if DEBUG
-                                    addItem(nil, content.fileReference)
-                                    #endif
-                                }
+                                addItem(nil, content.fileReference)
                                 
                                 for quality in qualityState.available {
                                     guard let qualityFile = qualitySet.qualityFiles[quality] else {
@@ -3867,8 +3861,33 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
                                 guard let controller = self.galleryController() else {
                                     return
                                 }
-                                controller.present(textAlertController(context: self.context, title: nil, text: self.presentationData.strings.Gallery_WaitForVideoDownoad, actions: [TextAlertAction(type: .defaultAction, title: self.presentationData.strings.Common_OK, action: {
-                                })]), in: .window(.root))
+                                let saveScreen = SaveProgressScreen(context: self.context, content: .progress(self.presentationData.strings.Story_TooltipSaving, 0.0))
+                                controller.present(saveScreen, in: .current)
+                                
+                                let stringSaving = self.presentationData.strings.Story_TooltipSaving
+                                let stringSaved = self.presentationData.strings.Story_TooltipSaved
+                                
+                                let saveSignal = SaveToCameraRoll.saveToCameraRoll(context: self.context, userLocation: .peer(message.id.peerId), mediaReference: .message(message: MessageReference(message), media: file))
+                                
+                                let disposable = (saveSignal
+                                |> deliverOnMainQueue).start(next: { [weak saveScreen] progress in
+                                    guard let saveScreen else {
+                                        return
+                                    }
+                                    saveScreen.content = .progress(stringSaving, progress)
+                                }, completed: { [weak saveScreen] in
+                                    guard let saveScreen else {
+                                        return
+                                    }
+                                    saveScreen.content = .completion(stringSaved)
+                                    Queue.mainQueue().after(3.0, { [weak saveScreen] in
+                                        saveScreen?.dismiss()
+                                    })
+                                })
+                                
+                                saveScreen.cancelled = {
+                                    disposable.dispose()
+                                }
                             }
                         }
                     })))
@@ -3901,7 +3920,7 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
                     })))
                 }
                 
-                if let (message, _, _) = strongSelf.contentInfo(), let image = message.effectiveMedia.first(where: { $0 is TelegramMediaImage }) as? TelegramMediaImage, !message.isCopyProtected() && !message.containsSecretMedia && !item.peerIsCopyProtected && message.paidContent == nil {
+                if let (message, _, _) = strongSelf.contentInfo(), let image = message.effectiveMedia.first(where: { $0 is TelegramMediaImage }) as? TelegramMediaImage, !message.containsSecretMedia && message.paidContent == nil {
                     let context = strongSelf.context
                     var videoReference: AnyMediaReference?
                     if let video = image.video {

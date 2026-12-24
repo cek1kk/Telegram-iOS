@@ -240,12 +240,22 @@ private func synchronizePinnedChats(transaction: Transaction, postbox: Postbox, 
             
             var resultingItemIds: [PinnedItemId]
             if initialRemoteItemIds == localItemIds {
-                resultingItemIds = remoteItemIds
+                if localItemIds.count > remoteItemIds.count {
+                    resultingItemIds = remoteItemIds
+                    for item in localItemIds where !resultingItemIds.contains(item) {
+                        resultingItemIds.append(item)
+                    }
+                } else {
+                    resultingItemIds = remoteItemIds
+                }
             } else {
                 let locallyRemovedFromRemoteItemIds = Set(initialRemoteItemIdsWithoutSecretChats).subtracting(Set(localItemIdsWithoutSecretChats))
-                let remotelyRemovedItemIds = Set(initialRemoteItemIdsWithoutSecretChats).subtracting(Set(remoteItemIds))
-                
-                resultingItemIds = localItemIds.filter { !remotelyRemovedItemIds.contains($0) }
+                if localItemIds.count > remoteItemIds.count {
+                    resultingItemIds = localItemIds
+                } else {
+                    let remotelyRemovedItemIds = Set(initialRemoteItemIdsWithoutSecretChats).subtracting(Set(remoteItemIds))
+                    resultingItemIds = localItemIds.filter { !remotelyRemovedItemIds.contains($0) }
+                }
                 resultingItemIds.append(contentsOf: remoteItemIds.filter { !locallyRemovedFromRemoteItemIds.contains($0) && !resultingItemIds.contains($0) })
             }
             
@@ -317,7 +327,13 @@ private func synchronizePinnedChats(transaction: Transaction, postbox: Postbox, 
                         }
                     }
                     
-                    return requestRetryingTransientErrors(network.request(Api.functions.messages.reorderPinnedDialogs(flags: 1 << 0, folderId: groupId.rawValue, order: inputDialogPeers)), once: once, logTag: "SynchronizePinnedChats", describe: { "messages.reorderPinnedDialogs" })
+                    let isPremium = transaction.getPeer(accountPeerId)?.isPremium ?? false
+                    let appConfiguration = transaction.getPreferencesEntry(key: PreferencesKeys.appConfiguration)?.get(AppConfiguration.self) ?? .defaultValue
+                    let userLimitsConfiguration = UserLimitsConfiguration(appConfiguration: appConfiguration, isPremium: isPremium)
+                    let serverLimit = (groupId == .root) ? Int(userLimitsConfiguration.maxPinnedChatCount) : Int(userLimitsConfiguration.maxArchivedPinnedChatCount)
+                    let serverOrder = Array(inputDialogPeers.prefix(serverLimit))
+                    
+                    return requestRetryingTransientErrors(network.request(Api.functions.messages.reorderPinnedDialogs(flags: 1 << 0, folderId: groupId.rawValue, order: serverOrder)), once: once, logTag: "SynchronizePinnedChats", describe: { "messages.reorderPinnedDialogs" })
                     |> `catch` { _ -> Signal<Api.Bool, NoError> in
                         return .single(Api.Bool.boolFalse)
                     }

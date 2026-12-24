@@ -31,6 +31,7 @@ extension ContentSettings {
         }
         // MARK: Swiftgram
         reasons += appConfiguration.sgWebSettings.user.expandedContentReasons()
+        reasons.append("sensitive")
         self.init(ignoreContentRestrictionReasons: Set(reasons), addContentRestrictionReasons: addContentRestrictionReasons, appConfiguration: appConfiguration)
     }
 }

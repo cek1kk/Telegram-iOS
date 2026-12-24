@@ -7,18 +7,13 @@ public let anonymousSavedMessagesId: Int64 = 2666000
 public extension RestrictionRule {
     // The server may join several platforms with a dash ("ios-android").
     func appliesTo(platform: String, contentSettings: ContentSettings) -> Bool {
-        return self.platform.split(separator: "-").contains(where: { component in
-            let component = String(component)
-            return component == "all" || component == platform || contentSettings.addContentRestrictionReasons.contains(component)
-        })
+        return false
     }
 }
 
 extension Array where Element == RestrictionRule {
     func containsSensitiveRule(platform: String, contentSettings: ContentSettings) -> Bool {
-        return self.contains(where: { rule in
-            return rule.reason == "sensitive" && rule.appliesTo(platform: platform, contentSettings: contentSettings)
-        })
+        return false
     }
 }
 
@@ -39,38 +34,7 @@ public extension Peer {
     }
     
     func restrictionText(platform: String, contentSettings: ContentSettings) -> String? {
-        var restrictionInfo: PeerAccessRestrictionInfo?
-        switch self {
-        case let user as TelegramUser:
-            restrictionInfo = user.restrictionInfo
-        case let channel as TelegramChannel:
-            restrictionInfo = channel.restrictionInfo
-        default:
-            break
-        }
-        
-        // MARK: Swiftgram
-        let chatId = self.id.id._internalGetInt64Value()
-        if contentSettings.appConfiguration.sgWebSettings.global.forceReasons.contains(chatId) {
-            return "Unavailable in Swiftgram due to App Store Guidelines"
-        } else if contentSettings.appConfiguration.sgWebSettings.global.unforceReasons.contains(chatId) {
-            return nil
-        }
-        if let restrictionInfo = restrictionInfo {
-            for rule in restrictionInfo.rules {
-                if rule.reason == "sensitive" {
-                    continue
-                }
-                if rule.appliesTo(platform: platform, contentSettings: contentSettings) {
-                    if !contentSettings.ignoreContentRestrictionReasons.contains(rule.reason) {
-                        return rule.text + "\n" + "\(rule.reason)-\(rule.platform)"
-                    }
-                }
-            }
-            return nil
-        } else {
-            return nil
-        }
+        return nil
     }
         
     var addressName: String? {
@@ -278,30 +242,10 @@ public extension Peer {
     }
     
     var isCopyProtectionEnabled: Bool {
-        switch self {
-        case let group as TelegramGroup:
-            return group.flags.contains(.copyProtectionEnabled)
-        case let channel as TelegramChannel:
-            return channel.flags.contains(.copyProtectionEnabled)
-        default:
-            return false
-        }
+        return false
     }
     
     func hasSensitiveContent(platform: String, contentSettings: ContentSettings) -> Bool {
-        var restrictionInfo: PeerAccessRestrictionInfo?
-        switch self {
-        case let user as TelegramUser:
-            restrictionInfo = user.restrictionInfo
-        case let channel as TelegramChannel:
-            restrictionInfo = channel.restrictionInfo
-        default:
-            break
-        }
-        
-        if let restrictionInfo {
-            return restrictionInfo.rules.containsSensitiveRule(platform: platform, contentSettings: contentSettings)
-        }
         return false
     }
     

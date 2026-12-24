@@ -976,11 +976,11 @@ extension ChatControllerImpl {
                                 peerVerification = cachedChannelData.verification
                             }
                         }
-                        if let cachedUserData = peerView.cachedData as? CachedUserData {
-                            copyProtectionEnabled = cachedUserData.flags.contains(.copyProtectionEnabled) || cachedUserData.flags.contains(.myCopyProtectionEnabled)
-                            myCopyProtectionEnabled = cachedUserData.flags.contains(.myCopyProtectionEnabled)
+                        if let _ = peerView.cachedData as? CachedUserData {
+                            copyProtectionEnabled = false
+                            myCopyProtectionEnabled = false
                         } else {
-                            copyProtectionEnabled = peer.isCopyProtectionEnabled
+                            copyProtectionEnabled = false
                         }
                         if let cachedGroupData = peerView.cachedData as? CachedGroupData {
                             if !cachedGroupData.botInfos.isEmpty {

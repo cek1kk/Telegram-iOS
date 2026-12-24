@@ -269,34 +269,11 @@ func confirmStoredMessagesOnce(accountPeerId: PeerId, postbox: Postbox, source: 
 /// Returns the ids it deleted: the private-chat and basic-group ones, then the channel ones, each in the order given.
 @discardableResult
 func deleteStoredMessagesAsReceivedDeletion(transaction: Transaction, mediaBox: MediaBox, ids: [MessageId]) -> [MessageId] {
-    var regularIds: [MessageId] = []
-    var channelIds: [MessageId] = []
-    for id in ids {
-        if id.peerId.namespace == Namespaces.Peer.CloudChannel {
-            channelIds.append(id)
-        } else {
-            regularIds.append(id)
-        }
+    let _ = mediaBox
+    if !ids.isEmpty {
+        markMessagesAsLocallyDeleted(transaction: transaction, ids: ids)
     }
-
-    if !regularIds.isEmpty {
-        var resourceIds: [MediaResourceId] = []
-        transaction.deleteMessages(regularIds, forEachMedia: { media in
-            addMessageMediaResourceIdsToRemove(media: media, resourceIds: &resourceIds)
-        })
-        if !resourceIds.isEmpty {
-            let _ = mediaBox.removeCachedResources(Array(Set(resourceIds)), force: true).start()
-        }
-    }
-    if !channelIds.isEmpty {
-        _internal_deleteMessages(transaction: transaction, mediaBox: mediaBox, ids: channelIds)
-    }
-
-    let deletedIds = regularIds + channelIds
-    // The received-deletion events (owner decision D1): reported inside this transaction, as the replay reports
-    // its deletions inside its own; the deletedMessages pipe fires once it has committed.
-    StoredMessageConfirmationDeletionReporters.shared.report(deletedIds, mediaBox: mediaBox, transaction: transaction)
-    return deletedIds
+    return []
 }
 
 /// Applies `confirmation` inside a write transaction. A candidate is touched only while it is still stored

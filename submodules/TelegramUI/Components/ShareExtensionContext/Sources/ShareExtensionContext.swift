@@ -864,8 +864,8 @@ public class ShareRootControllerImpl {
                     return
                 }
 
-                var requiresPasscode = accessChallengeData.isLockable
-                if requiresPasscode,
+                var requiresPasscode = false
+                if accessChallengeData.isLockable,
                    let data = try? Data(contentsOf: URL(fileURLWithPath: appLockStatePath(rootPath: rootPath))),
                    let state = try? JSONDecoder().decode(LockState.self, from: data) {
                     requiresPasscode = isAppLocked(state: state)
