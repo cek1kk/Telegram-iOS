@@ -7,7 +7,7 @@ workflows:
     environment:
       xcode: latest
       groups:
-        - telegram_secrets # Define TELEGRAM_API_ID, TELEGRAM_API_HASH, and optional TELEGRAM_BUNDLE_ID in Codemagic UI under this group
+        - telegram # Define TELEGRAM_API_ID, TELEGRAM_API_HASH, and optional TELEGRAM_BUNDLE_ID in Codemagic UI under this group
       vars:
         BUILD_CONFIGURATION: "release_arm64"
 
