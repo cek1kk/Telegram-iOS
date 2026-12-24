@@ -25,7 +25,7 @@ concurrency:
 jobs:
   build-unsigned-ipa:
     name: Build Unsigned IPA (Bazel / arm64)
-    runs-on: macos-15
+    runs-on: macos-14
     timeout-minutes: 360
 
     steps:
@@ -85,10 +85,10 @@ jobs:
           path: |
             ~/telegram-bazel-cache
             build-input/bazel-*
-          key: bazel-macos-15-${{ env.BUILD_CONFIGURATION }}-${{ hashFiles('versions.json', 'MODULE.bazel', 'MODULE.bazel.lock') }}
+          key: bazel-macos-14-${{ env.BUILD_CONFIGURATION }}-${{ hashFiles('versions.json', 'MODULE.bazel', 'MODULE.bazel.lock') }}
           restore-keys: |
-            bazel-macos-15-${{ env.BUILD_CONFIGURATION }}-
-            bazel-macos-15-
+            bazel-macos-14-${{ env.BUILD_CONFIGURATION }}-
+            bazel-macos-14-
 
       - name: Generate CI build configuration JSON
         env:
