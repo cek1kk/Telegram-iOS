@@ -166,6 +166,19 @@ workflows:
         script: |
           mkdir -p "$HOME/telegram-bazel-cache"
 
+          # Bazel genrule ortamında ccache bulunamadığı için CMake'in ccache seçmesini engelle
+          if command -v ccache >/dev/null 2>&1; then
+            echo "Disabling ccache for Bazel genrule compatibility..."
+            brew uninstall --ignore-dependencies ccache || true
+          fi
+
+          # 8 GB RAM'li M2 Mac mini'de OOM (signal 9) riskini düşürmek için Bazel kaynak sınırları
+          cat <<'EOF' >> "$HOME/.bazelrc"
+          build --jobs=4
+          build --local_ram_resources=6144
+          build --local_cpu_resources=6
+          EOF
+
           python3 -u build-system/Make/Make.py \
             --overrideXcodeVersion \
             --cacheDir="$HOME/telegram-bazel-cache" \
