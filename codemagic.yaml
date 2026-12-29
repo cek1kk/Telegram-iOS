@@ -154,9 +154,12 @@ workflows:
           PYEOF
           fi
 
+      - name: Download Metal Toolchain
+        script: |
+          xcodebuild -downloadComponent MetalToolchain
+
       - name: Build Swiftgram unsigned IPA with Bazel
         script: |
-          set -euo pipefail
           mkdir -p "$HOME/telegram-bazel-cache"
 
           python3 -u build-system/Make/Make.py \
