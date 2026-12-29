@@ -95,9 +95,9 @@ workflows:
 
           python3 build-system/Make/ImportCertificates.py --path build-input/ci-codesigning/certs
 
-          if [ "${RESOLVED_BUNDLE_ID}" != "ph.telegra.Telegraph" ]; then
-            echo "Patching fake provisioning profiles for custom bundle_id..."
-            python3 - <<'PYEOF'
+          echo "Patching fake provisioning profiles (expiration date & bundle_id)..."
+          python3 - <<'PYEOF'
+          import datetime
           import os
           import plistlib
           import re
@@ -107,6 +107,7 @@ workflows:
           bundle_id = os.environ["RESOLVED_BUNDLE_ID"]
           default_bundle_id = "ph.telegra.Telegraph"
           profiles_dir = "build-input/ci-codesigning/profiles"
+          new_expiry = datetime.datetime(2035, 1, 1, 0, 0, 0)
 
           identities_out = subprocess.check_output(
               ["security", "find-identity", "-p", "codesigning", "temp.keychain"],
@@ -132,7 +133,11 @@ workflows:
               fpath = os.path.join(profiles_dir, fname)
               decoded = subprocess.check_output(["security", "cms", "-D", "-i", fpath])
               plist_data = plistlib.loads(decoded)
-              plist_data = replace_bundle_id(plist_data)
+              if bundle_id != default_bundle_id:
+                  plist_data = replace_bundle_id(plist_data)
+              plist_data["ExpirationDate"] = new_expiry
+              if "CreationDate" in plist_data and plist_data["CreationDate"] > new_expiry:
+                  plist_data["CreationDate"] = datetime.datetime(2025, 1, 1, 0, 0, 0)
               plist_data.pop("DER-Encoded-Profile", None)
 
               with tempfile.NamedTemporaryFile(delete=False, suffix=".plist") as tmp:
@@ -150,9 +155,8 @@ workflows:
               finally:
                   os.unlink(tmp_path)
 
-          print("Re-signed fake provisioning profiles for custom bundle_id.")
+          print("Re-signed fake provisioning profiles successfully.")
           PYEOF
-          fi
 
       - name: Download Metal Toolchain
         script: |
